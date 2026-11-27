@@ -1,20 +1,20 @@
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 
 from akademtranslit import convert, migration_report, validate
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, JsonValue, model_validator
+
+from catalog import Script, Source, migrate_catalog
 
 app = FastAPI(
     title="Uzbek Alphabet Migration API",
-    version="2.0.0",
+    version="2.1.0",
     description="Prepare Uzbek text and records for the 2026 Latin alphabet.",
 )
 INDEX = Path(__file__).with_name("index.html")
 LAW_URL = "https://www.lex.uz/en/docs/8548754"
-Script = Literal["latin_1995", "latin_2026", "cyrillic"]
-Source = Literal["auto", "latin_1995", "latin_2026", "cyrillic"]
 Text = Annotated[str, Field(min_length=1, max_length=10_000)]
 RecordId = Annotated[str, Field(min_length=1, max_length=120)]
 
@@ -128,3 +128,27 @@ def migrate(payload: MigrationRequest):
         needs_review=sum(bool(row.findings or row.input_findings or row.round_trip is False) for row in records),
         records=records,
     )
+
+
+class CatalogRequest(BaseModel):
+    catalog: dict[str, JsonValue] | list[JsonValue]
+    source: Source = "auto"
+    target: Script = "latin_2026"
+    exclude: Annotated[list[str], Field(max_length=100)] = Field(default_factory=list)
+
+
+class CatalogResponse(BaseModel):
+    catalog: dict[str, JsonValue] | list[JsonValue]
+    changed: int
+    changed_paths: list[str]
+
+
+@app.post("/api/v1/catalog", response_model=CatalogResponse, tags=["Localization"])
+def migrate_locale_catalog(payload: CatalogRequest):
+    try:
+        catalog, paths = migrate_catalog(
+            payload.catalog, payload.source, payload.target, payload.exclude
+        )
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    return CatalogResponse(catalog=catalog, changed=len(paths), changed_paths=paths)
