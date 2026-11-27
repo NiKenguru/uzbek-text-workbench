@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="uz">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alifbo — O‘zbek yozuvi migratsiyasi</title>
+<style>
+:root{font:16px/1.5 system-ui;color:#192e2a;background:#f0f4ed;--green:#175a46;--line:#b9c9bc}
+*{box-sizing:border-box}body{max-width:64rem;margin:auto;padding:2rem 1.25rem 4rem}a{color:var(--green)}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:1rem}h1{font-size:clamp(2rem,5vw,3.7rem);letter-spacing:-.045em;line-height:1.05;margin:1.5rem 0 .6rem}h2{font-size:1rem;margin:0 0 .6rem}
+.meta{color:#426358}.grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.panel{padding:1rem;border:1px solid var(--line);background:#fff;border-radius:.6rem}
+label{display:block;font-weight:650;margin-bottom:.4rem}textarea,select,button{font:inherit;border-radius:.4rem}textarea,select{width:100%;border:1px solid var(--line);padding:.65rem;background:#fff;color:inherit}textarea{resize:vertical;min-height:13rem}select{margin-bottom:1rem}
+button{border:1px solid var(--green);padding:.55rem .9rem;background:var(--green);color:#fff;cursor:pointer}button:disabled{opacity:.55;cursor:default}.secondary{background:#fff;color:var(--green)}
+.actions{display:flex;flex-wrap:wrap;gap:.5rem}.report{margin-top:1rem}.report ul{padding-left:1.25rem}.report li{overflow-wrap:anywhere}#status{min-height:1.5rem}.meta a{white-space:nowrap}
+@media(max-width:640px){.grid{grid-template-columns:1fr}}
+</style></head>
+<body>
+<header><strong>Alifbo</strong><a href="/docs">OpenAPI hujjatlari</a></header>
+<main>
+<h1>Yangi o‘zbek alifbosiga o‘tish</h1>
+<p>Matnni yangi lotin yozuviga o‘giring va tekshirish kerak bo‘lgan joylarni ko‘ring.</p>
+<p class="meta">Yangi alifbo 2027-yil 22-apreldan kuchga kiradi. <a href="https://www.lex.uz/en/docs/8548754">O‘RQ-1184</a></p>
+<form id="form">
+<div class="grid">
+<section class="panel">
+<label for="source">Manba yozuvi</label><select id="source">
+<option value="auto">Avtomatik aniqlash</option><option value="latin_1995">Lotin, 1995</option>
+<option value="cyrillic">Kirill</option><option value="latin_2026">Lotin, 2026</option></select>
+<label for="input">Asl matn</label><textarea id="input" required maxlength="10000" placeholder="Oʻzbekiston va Toshkent shahri"></textarea>
+<div class="actions"><button id="submit">Yangi alifboga o‘girish</button><button class="secondary" type="button" id="example">Namuna</button></div>
+</section>
+<section class="panel">
+<h2>Natija · Lotin 2026</h2><label for="output">O‘girilgan matn</label><textarea id="output" readonly></textarea>
+<button class="secondary" type="button" id="download" disabled>TXT yuklab olish</button>
+</section></div>
+<p id="status" role="status"></p></form>
+<section class="panel report" id="review" hidden><h2>Tekshirish</h2><ul id="findings"></ul></section>
+</main>
+<script>
+const get = id => document.getElementById(id);
+let downloadUrl;
+
+get("example").onclick = () => {
+  get("source").value = "latin_1995";
+  get("input").value = "Oʻzbekiston, Toshkent shahri va Chirchiq.\nMirzo Ulugʻbek haqida: https://example.uz/shahar";
+  get("input").focus();
+};
+
+function addFindings(items, origin) {
+  for (const finding of items) {
+    const item = document.createElement("li");
+    item.textContent = origin + " · " + finding.code + " [" + finding.start + "–" + finding.end + "]"
+      + (finding.suggestion === null ? "" : " → " + finding.suggestion);
+    get("findings").append(item);
+  }
+}
+
+get("form").onsubmit = async event => {
+  event.preventDefault();
+  get("submit").disabled = true;
+  get("download").disabled = true;
+  get("output").value = "";
+  get("findings").replaceChildren();
+  get("review").hidden = true;
+  get("status").textContent = "O‘girilmoqda…";
+  try {
+    const response = await fetch("/api/v1/migrate", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        source: get("source").value,
+        records: [{id: "preview", text: get("input").value}]
+      })
+    });
+    if (!response.ok) throw new Error("Migration request failed");
+    const {records, needs_review: needsReview} = await response.json();
+    const record = records[0];
+    get("output").value = record.text;
+    get("download").disabled = false;
+    get("status").textContent = needsReview ? "Natijani tekshirib chiqing." : "Tayyor.";
+    addFindings(record.input_findings, "Asl matn");
+    addFindings(record.findings, "Natija");
+    if (record.round_trip === false) {
+      const item = document.createElement("li");
+      item.textContent = "Qayta o‘girishda ayrim belgilar asl shakliga qaytmadi.";
+      get("findings").append(item);
+    }
+    get("review").hidden = !needsReview;
+  } catch {
+    get("status").textContent = "Matnni o‘girib bo‘lmadi.";
+  } finally {
+    get("submit").disabled = false;
+  }
+};
+
+get("download").onclick = () => {
+  if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+  downloadUrl = URL.createObjectURL(new Blob([get("output").value], {type:"text/plain;charset=utf-8"}));
+  const link = document.createElement("a");
+  link.href = downloadUrl;
+  link.download = "alifbo-2026.txt";
+  link.click();
+};
+</script></body></html>

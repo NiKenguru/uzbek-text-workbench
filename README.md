@@ -1,6 +1,8 @@
-# Uzbek Text Workbench
+# Uzbek Text Workbench · Alifbo
 
-O‘zbekcha matnni lotin va kirill yozuvlari orasida o‘girish uchun veb-interfeys va JSON API. Сервис для транслитерации узбекского текста между кириллицей и латиницей 1995 года.
+O‘zbekcha matn, hujjat va katalog yozuvlarini yangi lotin alifbosiga tayyorlash uchun veb-interfeys va JSON API.
+
+Инструмент для подготовки текстов, документов и каталогов к переходу на новый узбекский алфавит. Закон O‘RQ-1184 подписан 21 октября 2026 года и вступает в силу 22 апреля 2027 года. [Текст закона на Lex.uz](https://www.lex.uz/en/docs/8548754).
 
 ## Ishga tushirish / Запуск
 
@@ -9,10 +11,30 @@ python -m pip install -r requirements.txt
 python -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
-Интерфейс доступен по адресу http://127.0.0.1:8000, документация OpenAPI — на /docs.
+Интерфейс доступен на http://127.0.0.1:8000, OpenAPI — на http://127.0.0.1:8000/docs. Исходный текст остаётся рядом с результатом, который можно скачать в TXT.
 
-`POST /api/transliterate` принимает JSON с полями `text`, `source` и `target`. Скрипты: `latin_1995` и `cyrillic`. Максимум 10 000 символов.
+## API
 
-## Manba / Источник
+| Метод | Назначение |
+| --- | --- |
+| `POST /api/v1/migrate` | Пакетная миграция с сохранением идентификаторов и отчётом. |
+| `POST /api/transliterate` | Совместимый маршрут для одного текста. |
+| `GET /api/v1/standard` | Даты, номер закона и ссылка на первоисточник. |
 
-[AkademTranslit](https://github.com/AkademTech/akademtranslit) — библиотека транслитерации (MIT), устанавливается как зависимость.
+Пример тела запроса для `POST /api/v1/migrate`:
+
+```json
+{
+  "source": "latin_1995",
+  "target": "latin_2026",
+  "records": [
+    {"id": "product-42", "text": "Oʻzbekiston va Toshkent shahri"}
+  ]
+}
+```
+
+Ожидаемый текст результата — `Özbekiston va Toşkent şahri`. Источник можно задать как `auto`, `latin_1995`, `cyrillic` или `latin_2026`. По умолчанию целевой алфавит — `latin_2026`. Лимит — 100 записей и 100 000 символов на запрос, до 10 000 символов на запись. Идентификаторы в пакете должны быть уникальны.
+
+Отчёт содержит число изменённых записей, код замечания, диапазон и предложенное исправление. `input_findings` относится к исходному тексту, `findings` — к результату. Смещения считаются в символах Unicode с нуля, правая граница исключается. Проверка обратного преобразования доступна для явно указанного перехода с латиницы 1995 на латиницу 2026. Перед публикацией документов проверьте имена, аббревиатуры и отмеченные фрагменты.
+
+Текст обрабатывается локальным сервером приложения. Хранилище и внешние текстовые сервисы не используются. Транслитерация и проверка опираются на [AkademTranslit](https://github.com/AkademTech/akademtranslit), MIT. URL и email защищаются правилами этой библиотеки.
